@@ -1,5 +1,5 @@
 {
- "_nota": "Lo esperado según la guía. 42-45 (bautismos) se quitaron de vMix a propósito hasta definir el sistema. 7 y 14 son el mismo chyron con variante.",
+ "_nota": "Lo esperado según la guía. Los inputs de bautismos (CAM 3, CAM 4, COMPO BAUT, Mix Bautizo) se quitaron de vMix hasta definir el sistema.",
  "total_inputs": 41,
  "inputs": {
   "1": "Audio General",
@@ -42,11 +42,7 @@
   "38": "Máscara VLC-MAD",
   "39": "Máscara VLC-BCN",
   "40": "Máscara Muestra Espacios",
-  "41": "Máscara En Línea",
-  "42": "CAM 3",
-  "43": "CAM 4",
-  "44": "COMPO BAUT",
-  "45": "Mix Bautizo"
+  "41": "Máscara En Línea"
  },
  "ndi": [
   3,
@@ -74,12 +70,6 @@
  },
  "chyron_sala": 14,
  "api": "http://127.0.0.1:8088/api",
- "opcionales": [
-  42,
-  43,
-  44,
-  45
- ],
  "ndi_contenedores": [
   5,
   27
