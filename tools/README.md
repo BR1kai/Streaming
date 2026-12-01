@@ -9,3 +9,6 @@ Variables opcionales: `PCO_SERVICE_TYPE` (por defecto «Domingo»), `PCO_SERVICE
 
 ## tools/vmix (se ejecuta en el PC de vMix)
 `Sincronizar_vMix.bat` lee `http://127.0.0.1:8088/api` (solo lectura), guarda una instantánea y la compara con `esperado.json` (lo que dice la guía). `--adoptar` guarda lo leído como nuevo esperado tras revisar el informe.
+
+## Documentos cifrados
+`GUIDE_PASSWORD=... python3 tools/seal_doc.py origen.json docs/nombre.enc` cifra un documento para la pestaña Documentos. El JSON en claro no se sube: solo el `.enc` (carpeta `docs/`).
