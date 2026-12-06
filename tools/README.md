@@ -12,3 +12,6 @@ Variables opcionales: `PCO_SERVICE_TYPE` (por defecto «Domingo»), `PCO_SERVICE
 
 ## Documentos cifrados
 `GUIDE_PASSWORD=... python3 tools/seal_doc.py origen.json docs/nombre.enc` cifra un documento para la pestaña Documentos. El JSON en claro no se sube: solo el `.enc` (carpeta `docs/`).
+
+## Agente vMix (tools/vmix/agente.ps1)
+Programa oculto del PC de vMix. Solo lee la API de vMix y solo actúa si vMix está abierto con el proyecto de `agente.json`. Compara con `esperado.json` (lo baja del repositorio), y manda el estado cifrado (gzip + AES-CBC + HMAC, clave derivada de la clave de la guía) al canal `gbcn-…` de ntfy.sh, que la guía lee en Pendientes. `Instalar_agente.bat` guarda la clave (cifrada para el usuario de Windows) y lo deja arrancando al inicio. `Detener_agente.bat` lo quita. `Estado_agente.bat` muestra su registro.
