@@ -4,5 +4,9 @@
  "relay": "https://ntfy.sh",
  "esperadoUrl": "https://raw.githubusercontent.com/BR1kai/Streaming/main/tools/vmix/esperado.json",
  "intervaloSegundos": 20,
- "latidoSegundos": 300
+ "latidoSegundos": 600,
+ "vigilar": [
+  1,
+  3
+ ]
 }

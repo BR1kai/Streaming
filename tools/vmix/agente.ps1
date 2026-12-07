@@ -96,7 +96,7 @@ function Evaluar($x, $esp) {
   foreach ($e in $v.inputs.input) {
     $capas = @(); foreach ($o in @($e.overlay)) { if ($o) { $capas += "$($o.key)" } }
     $t = $e.title; if (-not $t) { $t = $e.'#text' }
-    $ins["$($e.number)"] = @{ titulo = "$t".Trim(); tipo = "$($e.type)"; capas = $capas; clave = "$($e.key)" }
+    $ins["$($e.number)"] = @{ titulo = "$t".Trim(); tipo = "$($e.type)"; capas = $capas; clave = "$($e.key)"; mu = $e.GetAttribute('muted'); vo = $e.GetAttribute('volume'); bu = $e.GetAttribute('audiobusses'); ga = $e.GetAttribute('gainDb') }
   }
   $porClave = @{}; foreach ($k in $ins.Keys) { $porClave[$ins[$k].clave] = $k }
   foreach ($k in @($ins.Keys)) { $ins[$k].capas = @($ins[$k].capas | ForEach-Object { if ($porClave.ContainsKey($_)) { $porClave[$_] } else { '?' } }) }
@@ -140,13 +140,23 @@ function Evaluar($x, $esp) {
     if ((Es-Verdadero $m.muted) -and ($str -or $rec)) { Add-Al 'audio:mute' 'fallo' 'El audio general (master) está silenciado durante la emisión.' }
     elseif ([double]$m.volume -le 0 -and ($str -or $rec)) { Add-Al 'audio:cero' 'fallo' 'El audio general (master) está al 0 %.' }
   }
-  return @{ alertas = $al; ok = $ok; vivo = @{ s = $str; g = $rec; e = $ext }; ver = "$($v.version)"; ed = "$($v.edition)"; preset = "$($v.preset)" }
+  $live = @{ p = "$($v.active)"; v = "$($v.preview)"; ins = @{} }
+  foreach ($n in @($cfg.vigilar)) {
+    $kn = "$n"
+    if ($ins.ContainsKey($kn)) { $live.ins[$kn] = @{ mu = $ins[$kn].mu; vo = $ins[$kn].vo; bu = $ins[$kn].bu; ga = $ins[$kn].ga } }
+  }
+  if ($m -is [Xml.XmlElement]) { $live.master = @{ mu = $m.GetAttribute('muted'); vo = $m.GetAttribute('volume') } }
+  foreach ($bn in 'busA', 'busB') {
+    $bx = $v.audio.$bn
+    if ($bx -is [Xml.XmlElement]) { $live[$bn] = @{ mu = $bx.GetAttribute('muted'); vo = $bx.GetAttribute('volume'); sm = $bx.GetAttribute('sendToMaster') } }
+  }
+  return @{ live = $live; alertas = $al; ok = $ok; vivo = @{ s = $str; g = $rec; e = $ext }; ver = "$($v.version)"; ed = "$($v.edition)"; preset = "$($v.preset)" }
 }
 
 # ---------- Envío ----------
 $k = $null
 $enviadosHoy = 0; $diaEnvio = (Get-Date).Date
-$ultimoHash = ''; $ultimoEnvio = [datetime]::MinValue
+$ultimoHash = ''; $ultimoLive = ''; $ultimoEnvio = [datetime]::MinValue
 function Enviar($payload) {
   if ((Get-Date).Date -ne $script:diaEnvio) { $script:diaEnvio = (Get-Date).Date; $script:enviadosHoy = 0 }
   if ($script:enviadosHoy -ge 200) { Log 'Tope diario de envíos alcanzado.'; return }
@@ -169,13 +179,16 @@ function Ciclo {
       $r = Evaluar $x $script:esperado
       $p.modo = 'activo'; $p.ok = $r.ok; $p.vivo = $r.vivo; $p.vmix = @{ ver = $r.ver; ed = $r.ed; proyecto = $nombre }
       $p.alertas = @($r.alertas | Select-Object -First 60)
-      $p.nAlertas = $r.alertas.Count
+      $p.nAlertas = $r.alertas.Count; $p.live = $r.live
     }
   }
   $hash = ($p.modo + '|' + (($p.alertas | ForEach-Object { $_.i + $_.n }) -join ',') + '|' + $p.vivo.s + $p.vivo.g + $p.vmix.proyecto)
-  $toca = ($hash -ne $script:ultimoHash) -or (((Get-Date) - $script:ultimoEnvio).TotalSeconds -ge $latido)
+  $hashLive = ''
+  if ($p.live) { $hashLive = ($p.live | ConvertTo-Json -Depth 6 -Compress) }
+  $seg = ((Get-Date) - $script:ultimoEnvio).TotalSeconds
+  $toca = ($hash -ne $script:ultimoHash) -or ($seg -ge $latido) -or (($hashLive -ne $script:ultimoLive) -and ($seg -ge 60))
   if ($toca -and (((Get-Date) - $script:ultimoEnvio).TotalSeconds -ge 8)) {
-    try { Enviar $p; $script:ultimoHash = $hash; Log ("Enviado: modo=$($p.modo) alertas=$($p.alertas.Count)") } catch { Log ('Fallo al enviar: ' + $_.Exception.Message) }
+    try { Enviar $p; $script:ultimoHash = $hash; $script:ultimoLive = $hashLive; Log ("Enviado: modo=$($p.modo) alertas=$($p.alertas.Count)") } catch { Log ('Fallo al enviar: ' + $_.Exception.Message) }
   }
 }
 
