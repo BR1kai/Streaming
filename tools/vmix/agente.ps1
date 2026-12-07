@@ -96,7 +96,7 @@ function Evaluar($x, $esp) {
   foreach ($e in $v.inputs.input) {
     $capas = @(); foreach ($o in @($e.overlay)) { if ($o) { $capas += "$($o.key)" } }
     $t = $e.title; if (-not $t) { $t = $e.'#text' }
-    $ins["$($e.number)"] = @{ titulo = "$t".Trim(); tipo = "$($e.type)"; capas = $capas; clave = "$($e.key)"; mu = $e.GetAttribute('muted'); vo = $e.GetAttribute('volume'); bu = $e.GetAttribute('audiobusses'); ga = $e.GetAttribute('gainDb') }
+    $ins["$($e.number)"] = @{ titulo = "$t".Trim(); tipo = "$($e.type)"; capas = $capas; clave = "$($e.key)"; mu = $e.GetAttribute('muted'); vo = $e.GetAttribute('volume'); bu = $e.GetAttribute('audiobusses'); ga = $e.GetAttribute('gainDb'); aa = $e.GetAttribute('audioAuto'); at = (@($e.Attributes | ForEach-Object { $_.Name }) -join ',') }
   }
   $porClave = @{}; foreach ($k in $ins.Keys) { $porClave[$ins[$k].clave] = $k }
   foreach ($k in @($ins.Keys)) { $ins[$k].capas = @($ins[$k].capas | ForEach-Object { if ($porClave.ContainsKey($_)) { $porClave[$_] } else { '?' } }) }
@@ -143,7 +143,7 @@ function Evaluar($x, $esp) {
   $live = @{ p = "$($v.active)"; v = "$($v.preview)"; ins = @{} }
   foreach ($n in @($cfg.vigilar)) {
     $kn = "$n"
-    if ($ins.ContainsKey($kn)) { $live.ins[$kn] = @{ mu = $ins[$kn].mu; vo = $ins[$kn].vo; bu = $ins[$kn].bu; ga = $ins[$kn].ga } }
+    if ($ins.ContainsKey($kn)) { $live.ins[$kn] = @{ mu = $ins[$kn].mu; vo = $ins[$kn].vo; bu = $ins[$kn].bu; ga = $ins[$kn].ga; aa = $ins[$kn].aa; at = $ins[$kn].at } }
   }
   $live.nz = @{}
   foreach ($k in $ins.Keys) {
