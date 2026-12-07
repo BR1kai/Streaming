@@ -145,6 +145,11 @@ function Evaluar($x, $esp) {
     $kn = "$n"
     if ($ins.ContainsKey($kn)) { $live.ins[$kn] = @{ mu = $ins[$kn].mu; vo = $ins[$kn].vo; bu = $ins[$kn].bu; ga = $ins[$kn].ga } }
   }
+  $live.nz = @{}
+  foreach ($k in $ins.Keys) {
+    if (@($cfg.vigilar) -contains [int]$k) { continue }
+    $d = 0.0; if ([double]::TryParse("$($ins[$k].vo)", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d) -and $d -gt 0.5) { $live.nz[$k] = [math]::Round($d, 0) }
+  }
   if ($m -is [Xml.XmlElement]) { $live.master = @{ mu = $m.GetAttribute('muted'); vo = $m.GetAttribute('volume') } }
   foreach ($bn in 'busA', 'busB') {
     $bx = $v.audio.$bn
