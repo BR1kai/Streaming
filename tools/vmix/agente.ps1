@@ -151,8 +151,11 @@ function Evaluar($x, $esp) {
     if (-not $script:emiT0) { $script:emiT0 = $epoch; if (-not $script:emiVisto) { $script:emiAprox = $true } }
     if (-not $script:emiT4 -and "$($v.active)" -eq '4') { $script:emiT4 = $epoch }
   } else { $script:emiT0 = $null; $script:emiT4 = $null; $script:emiAprox = $false }
+  if ($rec) { if (-not $script:emiTr) { $script:emiTr = $epoch } } else { $script:emiTr = $null }
   $script:emiVisto = $true
-  $live.emi = @{ s = [bool]$str; r = [bool]$rec; t0 = $script:emiT0; t4 = $script:emiT4; ap = [bool]$script:emiAprox }
+  $canales = @{}
+  if ($v.streaming -is [Xml.XmlElement]) { foreach ($at in $v.streaming.Attributes) { if ($at.Name -match '^channel(\d+)$') { $canales[$Matches[1]] = [bool](Es-Verdadero $at.Value) } } }
+  $live.emi = @{ s = [bool]$str; r = [bool]$rec; t0 = $script:emiT0; t4 = $script:emiT4; tr = $script:emiTr; ap = [bool]$script:emiAprox; ch = $canales }
   $live.nz = @{}
   foreach ($k in $ins.Keys) {
     if (@($cfg.vigilar) -contains [int]$k) { continue }
