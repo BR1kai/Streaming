@@ -99,6 +99,37 @@ function Escribir-Atem($est, $nombre, $inicio, $tam, $fin = 0) {
 }
 function Tamano($ruta) { (Get-ChildItem -LiteralPath $ruta -Recurse -File -ErrorAction Stop | Measure-Object -Property Length -Sum).Sum }
 
+# Detección de «el ATEM está grabando» por actividad: la carpeta más reciente del SSD crece entre una vuelta y la siguiente.
+# Funciona aunque la carpeta ya esté registrada o el copiador se haya reiniciado a mitad de grabación.
+$mPrev = $null; $mIdle = 99; $mNombre = ''; $mIni = 0; $mMb = 0
+function Monitor-Actividad($origen) {
+  $dir = Get-ChildItem -LiteralPath $origen -Directory -ErrorAction Stop | Sort-Object CreationTime -Descending | Select-Object -First 1
+  if (-not $dir) { $script:mPrev = $null; return $false }
+  $arch = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -ErrorAction Stop)
+  $tam = ($arch | Measure-Object -Property Length -Sum).Sum
+  $mismo = ($script:mPrev -and $script:mPrev.n -eq $dir.Name)
+  if ($mismo -and $tam -gt $script:mPrev.tam) { $script:mIdle = 0 } else { $script:mIdle++ }
+  $script:mPrev = @{ n = $dir.Name; tam = $tam }
+  $script:mMb = [Math]::Round($tam / 1MB)
+  $activa = ($script:mIdle -lt 3 -and $mismo)
+  if (-not $activa) { $script:mNombre = ''; $script:mIni = 0; return $false }
+  if ($script:mNombre -ne $dir.Name -or $script:mIni -eq 0) {
+    $script:mNombre = $dir.Name
+    $ahoraE = Epoch (Get-Date); $ini = $ahoraE
+    try {
+      $nuevo = $arch | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+      $viejo = $arch | Sort-Object CreationTime | Select-Object -First 1
+      # El reloj del ATEM puede ir desfasado: se corrige con el último archivo escrito (que se está escribiendo ahora mismo).
+      $desfase = $ahoraE - (Epoch $nuevo.LastWriteTime)
+      $c = (Epoch $viejo.CreationTime) + $desfase
+      if ($c -gt ($ahoraE - 43200) -and $c -le $ahoraE) { $ini = $c }
+      Log "ATEM grabando: $($dir.Name). Inicio estimado $([DateTimeOffset]::FromUnixTimeSeconds($ini).ToLocalTime().ToString('HH:mm:ss')) (desfase del reloj del ATEM: $desfase s)."
+    } catch { Log "No pude calcular el inicio de la grabación: $($_.Exception.Message)" }
+    $script:mIni = $ini
+  }
+  return $true
+}
+
 Log 'Copiador de grabaciones en marcha.'
 $copiadaHasta = [datetime]::MinValue; $ultNombre = ''; $ultIni = 0; $ultMb = 0; $ultFin = 0
 $avisadoEspera = $false
@@ -152,6 +183,9 @@ while ($true) {
   } catch {
     Log "Aviso: $($_.Exception.Message). Reintento en un momento."
   }
-  if ((Get-Date) -lt $copiadaHasta) { Escribir-Atem 'copiada' $ultNombre $ultIni $ultMb $ultFin } else { Escribir-Atem 'ocioso' '' 0 0 }
+  $activa = $false; try { if ($origen) { $activa = Monitor-Actividad $origen } } catch { Log "Monitor del ATEM: $($_.Exception.Message)" }
+  if ($activa) { Escribir-Atem 'grabando' $mNombre $mIni $mMb 0 }
+  elseif ((Get-Date) -lt $copiadaHasta) { Escribir-Atem 'copiada' $ultNombre $ultIni $ultMb $ultFin }
+  else { Escribir-Atem 'ocioso' '' 0 0 }
   Start-Sleep -Seconds $intervalo
 }
