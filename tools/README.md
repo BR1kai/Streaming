@@ -18,3 +18,6 @@ Programa oculto del PC de vMix. Solo lee la API de vMix y solo actúa si vMix es
 
 ## Copiador de grabaciones del ATEM (tools/grabaciones, PC de escritorio)
 `copiar_grabaciones.ps1` vigila el SSD del ATEM (`\\ATEM-Mini-Extreme-ISO\SSD_TV`), espera a que termine cada grabación y la copia (robocopy, verificada) a «Subidos Ordenador» en Google Drive. Busca el ATEM por nombre, `.local` o IP (campo `ip` de `grabaciones.json`, opcional), recuerda lo copiado en `copiadas.json` y registra en `copiar.log`. `Instalar_copiador.bat` lo deja oculto al iniciar sesión; `Probar_conexion_ATEM.bat` diagnostica la conexión; `Detener_copiador.bat` lo quita.
+
+## App de bandeja (tools/app, PC de streaming)
+`GuiaBCN.ps1` es el icono junto al reloj. Arranca y vigila el agente de vMix y el copiador de grabaciones, y tiene menú: Abrir la guía, Iniciar con el PC, Reiniciar servidor, Actualizar desde GitHub (solo 4 archivos, con comprobación de sintaxis), Ver registros y Cerrar todo. `Instalar_app.bat` quita los arranques sueltos anteriores y la deja arrancando con el PC; `Desinstalar_app.bat` lo deshace. El seguimiento de la escaleta lo calcula la guía con lo que manda el agente (`live.emi`: emisión en marcha, inicio, momento en que STREAMING entra en Program).

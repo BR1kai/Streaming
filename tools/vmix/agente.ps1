@@ -145,6 +145,14 @@ function Evaluar($x, $esp) {
     $kn = "$n"
     if ($ins.ContainsKey($kn)) { $live.ins[$kn] = @{ mu = $ins[$kn].mu; vo = $ins[$kn].vo; bu = $ins[$kn].bu; ga = $ins[$kn].ga; aa = $ins[$kn].aa; at = $ins[$kn].at } }
   }
+  # Seguimiento de la escaleta: cuándo empezó la emisión y cuándo entró STREAMING (4) en Program por primera vez
+  $epoch = [int][double]((Get-Date).ToUniversalTime() - [datetime]'1970-01-01').TotalSeconds
+  if ($str) {
+    if (-not $script:emiT0) { $script:emiT0 = $epoch; if (-not $script:emiVisto) { $script:emiAprox = $true } }
+    if (-not $script:emiT4 -and "$($v.active)" -eq '4') { $script:emiT4 = $epoch }
+  } else { $script:emiT0 = $null; $script:emiT4 = $null; $script:emiAprox = $false }
+  $script:emiVisto = $true
+  $live.emi = @{ s = [bool]$str; r = [bool]$rec; t0 = $script:emiT0; t4 = $script:emiT4; ap = [bool]$script:emiAprox }
   $live.nz = @{}
   foreach ($k in $ins.Keys) {
     if (@($cfg.vigilar) -contains [int]$k) { continue }
