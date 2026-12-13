@@ -66,16 +66,15 @@ function Hacer-Icono($verde, $naranja) {
   $g.Clear([Drawing.Color]::Transparent)
   $gris = [Drawing.Color]::FromArgb(192, 192, 192); $blanco = [Drawing.Color]::White; $osc = [Drawing.Color]::FromArgb(96, 96, 96)
   $neg = [Drawing.Color]::FromArgb(30, 30, 30)
-  Rect $g $gris 5 0 22 32
-  Rect $g $blanco 5 0 22 1; Rect $g $blanco 5 0 1 32
-  Rect $g $osc 26 0 1 32; Rect $g $osc 5 31 22 1
-  Rect $g ([Drawing.Color]::FromArgb(40, 40, 40)) 9 3 14 5; Rect $g $osc 9 3 14 1; Rect $g $blanco 9 7 14 1; Rect $g $neg 11 5 10 1
-  Rect $g $osc 9 10 14 5; Rect $g ([Drawing.Color]::FromArgb(150, 150, 150)) 10 11 12 3; Rect $g $osc 11 12 6 1
-  Rect $g $osc 9 17 14 1; Rect $g $osc 9 19 14 1
-  $c1 = if ($verde) { [Drawing.Color]::FromArgb(40, 220, 90) } else { [Drawing.Color]::FromArgb(225, 50, 45) }
+  Rect $g $gris 2 0 28 32
+  Rect $g $blanco 2 0 28 1; Rect $g $blanco 2 0 1 32
+  Rect $g $osc 29 0 1 32; Rect $g $osc 2 31 28 1
+  Rect $g ([Drawing.Color]::FromArgb(40, 40, 40)) 6 3 20 4; Rect $g $osc 6 3 20 1; Rect $g $neg 8 5 16 1
+  Rect $g $osc 6 9 20 4; Rect $g ([Drawing.Color]::FromArgb(150, 150, 150)) 7 10 18 2
+  $c1 = if ($verde) { [Drawing.Color]::FromArgb(40, 230, 90) } else { [Drawing.Color]::FromArgb(235, 50, 45) }
   $c2 = if ($naranja) { [Drawing.Color]::FromArgb(255, 150, 20) } else { [Drawing.Color]::FromArgb(95, 55, 5) }
-  Rect $g $neg 9 23 6 6; Rect $g $c1 10 24 4 4
-  Rect $g $neg 17 23 6 6; Rect $g $c2 18 24 4 4
+  Rect $g $neg 5 16 10 12; Rect $g $c1 6 17 8 10
+  Rect $g $neg 17 16 10 12; Rect $g $c2 18 17 8 10
   $g.Dispose()
   $ico = [Drawing.Icon]::FromHandle($bmp.GetHicon())
   $script:cacheIconos[$clave] = $ico
