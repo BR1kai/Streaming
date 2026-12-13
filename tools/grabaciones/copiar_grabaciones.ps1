@@ -40,6 +40,13 @@ function Direcciones {
   if ($cfg.ip) { [void]$l.Add(@{ via = 'ip de grabaciones.json'; host = "$($cfg.ip)" }) }
   return $l
 }
+$ultimaConexion = [datetime]::MinValue
+function Conectar-Recurso($ruta) {
+  # Windows no abre el recurso hasta que se conecta; ATEM Setup lo hace al pulsar «Show in file explorer». Aquí se intenta igual, sin contraseña.
+  if (((Get-Date) - $script:ultimaConexion).TotalSeconds -lt 20 -and -not $Diagnostico) { return }
+  $script:ultimaConexion = Get-Date
+  try { $o = (& cmd.exe /c "net use `"$ruta`" 2>&1") -join ' '; Log "net use $ruta -> $o" } catch { Log "net use falló: $($_.Exception.Message)" }
+}
 $ultimaRuta = $null
 function Buscar-Origen {
   # Devuelve la ruta UNC del SSD si el ATEM responde, o $null.
@@ -48,6 +55,7 @@ function Buscar-Origen {
     if (-not (Puerto445 $c.host)) { continue }
     foreach ($h in @($cfg.equipo, $c.host)) {
       $ruta = "\\$h\$($cfg.recurso)"
+      if (-not (Test-Path -LiteralPath $ruta)) { Conectar-Recurso $ruta }
       try { if (Test-Path -LiteralPath $ruta) { if ($script:ultimaRuta -ne $ruta) { Log "SSD del ATEM accesible en $ruta (resuelto por $($c.via))."; $script:ultimaRuta = $ruta }; return $ruta } } catch {}
     }
   }
@@ -61,6 +69,8 @@ if ($Diagnostico) {
     try { $a = [Net.Dns]::GetHostAddresses($n) | ForEach-Object { $_.IPAddressToString }; Log "Resuelve $n -> $($a -join ', ')" } catch { Log "NO resuelve $n" }
   }
   foreach ($c in @(Direcciones)) { Log "Puerto 445 en $($c.host) ($($c.via)): $(Puerto445 $c.host)" }
+  foreach ($c in @(Direcciones)) { if (Puerto445 $c.host) { try { $null = Get-ChildItem -LiteralPath "\\$($c.host)\$($cfg.recurso)" -ErrorAction Stop; Log "Get-ChildItem por IP $($c.host): OK" } catch { Log "Get-ChildItem por IP $($c.host): $($_.Exception.Message)" } } }
+  Log 'Conexiones SMB actuales:'; try { (& cmd.exe /c 'net use 2>&1') | ForEach-Object { Log "  $_" } } catch {}
   $r = Buscar-Origen
   if ($r) { Log "RESULTADO: el SSD es accesible en $r" } else { Log 'RESULTADO: el SSD NO es accesible desde aquí (mira las líneas de arriba).' }
   Log "Destino existe: $(Test-Path -LiteralPath $cfg.destino)"
