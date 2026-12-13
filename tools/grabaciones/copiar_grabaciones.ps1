@@ -126,7 +126,11 @@ while ($true) {
       Log "Detectada nueva grabación: $nombre. Espero a que termine de escribirse."
       $estable = 0; $antes = Tamano $src; $limite = [Math]::Ceiling($estab / 5)
       $ini = Epoch (Get-Date); $tCamb = $ini
-      try { $c = Epoch (Get-Item -LiteralPath $src).CreationTime; if ($c -gt ($ini - 43200) -and $c -le $ini) { $ini = $c } } catch {}
+      # Inicio real: el archivo más antiguo de la carpeta (si el reloj del ATEM es fiable); si no, el momento en que lo detecto
+      try {
+        $viejo = Get-ChildItem -LiteralPath $src -Recurse -File -ErrorAction Stop | Sort-Object CreationTime | Select-Object -First 1
+        foreach ($cand in @($viejo.CreationTime, (Get-Item -LiteralPath $src).CreationTime)) { if ($cand) { $c = Epoch $cand; if ($c -gt ($ini - 43200) -and $c -le $ini) { Log "Inicio de $nombre según el ATEM: $($cand.ToString('HH:mm:ss')) (hora del ATEM)."; $ini = $c; break } } }
+      } catch {}
       while ($estable -lt $limite) {
         Escribir-Atem $(if ($estable -ge 3) { 'terminada' } else { 'grabando' }) $nombre $ini ([Math]::Round($antes / 1MB)) $tCamb
         Start-Sleep -Seconds 5

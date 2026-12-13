@@ -147,12 +147,25 @@ function Evaluar($x, $esp) {
   }
   # Seguimiento de la escaleta: cuándo empezó la emisión y cuándo entró STREAMING (4) en Program por primera vez
   $epoch = [int][double]((Get-Date).ToUniversalTime() - [datetime]'1970-01-01').TotalSeconds
+  # Si el agente se reinicia con la emisión en marcha, recupera los inicios guardados (si son de hace menos de 15 min)
+  $fe = Join-Path $aqui 'emi_estado.json'
+  if (-not $script:emiVisto -and ($str -or $rec) -and (Test-Path $fe)) {
+    try {
+      $g = Get-Content $fe -Raw -Encoding UTF8 | ConvertFrom-Json
+      if (($epoch - [int]$g.u) -lt 900) {
+        if ($str -and [int]$g.t0 -gt 0) { $script:emiT0 = [int]$g.t0; if ([int]$g.t4 -gt 0) { $script:emiT4 = [int]$g.t4 } }
+        if ($rec -and [int]$g.tr -gt 0) { $script:emiTr = [int]$g.tr }
+        $script:emiRestaurado = $true
+      }
+    } catch {}
+  }
   if ($str) {
     if (-not $script:emiT0) { $script:emiT0 = $epoch; if (-not $script:emiVisto) { $script:emiAprox = $true } }
     if (-not $script:emiT4 -and "$($v.active)" -eq '4') { $script:emiT4 = $epoch }
   } else { $script:emiT0 = $null; $script:emiT4 = $null; $script:emiAprox = $false }
-  if ($rec) { if (-not $script:emiTr) { $script:emiTr = $epoch } } else { $script:emiTr = $null }
+  if ($rec) { if (-not $script:emiTr) { $script:emiTr = $epoch; if (-not $script:emiVisto) { $script:emiAprox = $true } } } else { $script:emiTr = $null }
   $script:emiVisto = $true
+  try { (@{ u = $epoch; t0 = $script:emiT0; t4 = $script:emiT4; tr = $script:emiTr } | ConvertTo-Json -Compress) | Set-Content -Path $fe -Encoding UTF8 } catch {}
   $canales = @{}
   if ($v.streaming -is [Xml.XmlElement]) { foreach ($at in $v.streaming.Attributes) { if ($at.Name -match '^channel(\d+)$') { $canales[$Matches[1]] = [bool](Es-Verdadero $at.Value) } } }
   # Grabación del ATEM: la anota el copiador de grabaciones en atem_estado.json (se ignora si está desactualizado)
