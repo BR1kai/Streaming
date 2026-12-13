@@ -155,7 +155,16 @@ function Evaluar($x, $esp) {
   $script:emiVisto = $true
   $canales = @{}
   if ($v.streaming -is [Xml.XmlElement]) { foreach ($at in $v.streaming.Attributes) { if ($at.Name -match '^channel(\d+)$') { $canales[$Matches[1]] = [bool](Es-Verdadero $at.Value) } } }
-  $live.emi = @{ s = [bool]$str; r = [bool]$rec; t0 = $script:emiT0; t4 = $script:emiT4; tr = $script:emiTr; ap = [bool]$script:emiAprox; ch = $canales }
+  # Grabación del ATEM: la anota el copiador de grabaciones en atem_estado.json (se ignora si está desactualizado)
+  $atem = $null
+  try {
+    $fa = Join-Path (Split-Path -Parent $aqui) 'grabaciones\atem_estado.json'
+    if (Test-Path $fa) {
+      $ja = Get-Content $fa -Raw -Encoding UTF8 | ConvertFrom-Json
+      if (($epoch - [int]$ja.u) -lt 90 -and $ja.est -notin @('ocioso', 'sin_atem')) { $atem = @{ e = "$($ja.est)"; t = [int]$ja.t; n = "$($ja.n)"; mb = [int]$ja.mb; f = [int]$ja.f } }
+    }
+  } catch {}
+  $live.emi = @{ s = [bool]$str; r = [bool]$rec; t0 = $script:emiT0; t4 = $script:emiT4; tr = $script:emiTr; ap = [bool]$script:emiAprox; ch = $canales; atem = $atem }
   $live.nz = @{}
   foreach ($k in $ins.Keys) {
     if (@($cfg.vigilar) -contains [int]$k) { continue }
@@ -174,7 +183,7 @@ function Evaluar($x, $esp) {
 # ---------- Envío ----------
 $k = $null
 $enviadosHoy = 0; $diaEnvio = (Get-Date).Date
-$ultimoHash = ''; $ultimoLive = ''; $ultimoEnvio = [datetime]::MinValue
+$ultimoHash = ''; $ultimoLive = ''; $ultimoE = ''; $ultimoEnvio = [datetime]::MinValue
 function Enviar($payload) {
   if ((Get-Date).Date -ne $script:diaEnvio) { $script:diaEnvio = (Get-Date).Date; $script:enviadosHoy = 0 }
   if ($script:enviadosHoy -ge 200) { Log 'Tope diario de envíos alcanzado.'; return }
@@ -204,9 +213,10 @@ function Ciclo {
   $hashLive = ''
   if ($p.live) { $hashLive = ($p.live | ConvertTo-Json -Depth 6 -Compress) }
   $seg = ((Get-Date) - $script:ultimoEnvio).TotalSeconds
-  $toca = ($hash -ne $script:ultimoHash) -or ($seg -ge $latido) -or (($hashLive -ne $script:ultimoLive) -and ($seg -ge 60))
+  $hashE = ''; if ($p.live -and $p.live.emi) { $hashE = ($p.live.emi | ConvertTo-Json -Depth 4 -Compress) }
+  $toca = ($hash -ne $script:ultimoHash) -or ($seg -ge $latido) -or (($hashLive -ne $script:ultimoLive) -and ($seg -ge 60)) -or (($hashE -ne $script:ultimoE) -and ($seg -ge 15))
   if ($toca -and (((Get-Date) - $script:ultimoEnvio).TotalSeconds -ge 8)) {
-    try { Enviar $p; $script:ultimoHash = $hash; $script:ultimoLive = $hashLive; Log ("Enviado: modo=$($p.modo) alertas=$($p.alertas.Count)") } catch { Log ('Fallo al enviar: ' + $_.Exception.Message) }
+    try { Enviar $p; $script:ultimoHash = $hash; $script:ultimoLive = $hashLive; $script:ultimoE = $hashE; Log ("Enviado: modo=$($p.modo) alertas=$($p.alertas.Count)") } catch { Log ('Fallo al enviar: ' + $_.Exception.Message) }
   }
 }
 

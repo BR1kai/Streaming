@@ -88,9 +88,19 @@ $primeraVez = -not (Test-Path $estadoPath)
 if (-not $primeraVez) { try { foreach ($p in (Get-Content $estadoPath -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties) { $hechas[$p.Name] = $p.Value } } catch { Log "No pude leer copiadas.json: $($_.Exception.Message)" } }
 function Guardar-Estado { try { ($hechas | ConvertTo-Json) | Set-Content -Path $estadoPath -Encoding UTF8 } catch { Log "No pude guardar copiadas.json: $($_.Exception.Message)" } }
 
+# Estado para la guía (lo lee el agente): grabando / copiando / nada. Se renueva en cada vuelta; si se queda viejo, el agente lo ignora.
+$estadoAtemPath = Join-Path $aqui 'atem_estado.json'
+function Epoch($d) { [int][double]($d.ToUniversalTime() - [datetime]'1970-01-01').TotalSeconds }
+function Escribir-Atem($est, $nombre, $inicio, $tam, $fin = 0) {
+  try {
+    $o = @{ u = (Epoch (Get-Date)); est = $est; n = $nombre; t = $inicio; mb = $tam; f = $fin }
+    ($o | ConvertTo-Json -Compress) | Set-Content -Path $estadoAtemPath -Encoding UTF8
+  } catch {}
+}
 function Tamano($ruta) { (Get-ChildItem -LiteralPath $ruta -Recurse -File -ErrorAction Stop | Measure-Object -Property Length -Sum).Sum }
 
 Log 'Copiador de grabaciones en marcha.'
+$copiadaHasta = [datetime]::MinValue; $ultNombre = ''; $ultIni = 0; $ultMb = 0; $ultFin = 0
 $avisadoEspera = $false
 while ($true) {
   try {
@@ -98,6 +108,7 @@ while ($true) {
     if (-not $origen) {
       if (-not $avisadoEspera) { Log 'El ATEM no está disponible todavía (apagado, sin red o sin compartir). Sigo esperando.'; $avisadoEspera = $true }
       $script:ultimaRuta = $null
+      Escribir-Atem 'sin_atem' '' 0 0
       Start-Sleep -Seconds $intervalo; continue
     }
     $avisadoEspera = $false
@@ -114,22 +125,29 @@ while ($true) {
       $src = Join-Path $origen $nombre; $dst = Join-Path $cfg.destino $nombre
       Log "Detectada nueva grabación: $nombre. Espero a que termine de escribirse."
       $estable = 0; $antes = Tamano $src; $limite = [Math]::Ceiling($estab / 5)
+      $ini = Epoch (Get-Date); $tCamb = $ini
+      try { $c = Epoch (Get-Item -LiteralPath $src).CreationTime; if ($c -gt ($ini - 43200) -and $c -le $ini) { $ini = $c } } catch {}
       while ($estable -lt $limite) {
+        Escribir-Atem $(if ($estable -ge 3) { 'terminada' } else { 'grabando' }) $nombre $ini ([Math]::Round($antes / 1MB)) $tCamb
         Start-Sleep -Seconds 5
         $ahora = Tamano $src
-        if ($ahora -eq $antes -and $ahora -gt 0) { $estable++ } else { $estable = 0 }
+        if ($ahora -eq $antes -and $ahora -gt 0) { $estable++ } else { $estable = 0; $tCamb = Epoch (Get-Date) }
         $antes = $ahora
       }
+      Escribir-Atem 'copiando' $nombre $ini ([Math]::Round($antes / 1MB)) $tCamb
       Log "Tamaño estable ($([Math]::Round($antes / 1MB)) MB). Copio $nombre."
       $null = robocopy $src $dst /E /R:3 /W:5 /NFL /NDL /NJH /NJS /NP
       if ($LASTEXITCODE -ge 8) { throw "robocopy falló con el código $LASTEXITCODE" }
       $tdst = Tamano $dst
       if ($tdst -lt $antes) { throw "La copia está incompleta ($tdst de $antes bytes)" }
       $hechas[$nombre] = (Get-Date).ToString('s'); Guardar-Estado
+      $script:copiadaHasta = (Get-Date).AddMinutes(3); $script:ultNombre = $nombre; $script:ultIni = $ini; $script:ultMb = [Math]::Round($antes / 1MB); $script:ultFin = $tCamb
+      Escribir-Atem 'copiada' $nombre $ini $script:ultMb $tCamb
       Log "Copia completada y verificada: $nombre"
     }
   } catch {
     Log "Aviso: $($_.Exception.Message). Reintento en un momento."
   }
+  if ((Get-Date) -lt $copiadaHasta) { Escribir-Atem 'copiada' $ultNombre $ultIni $ultMb $ultFin } else { Escribir-Atem 'ocioso' '' 0 0 }
   Start-Sleep -Seconds $intervalo
 }
