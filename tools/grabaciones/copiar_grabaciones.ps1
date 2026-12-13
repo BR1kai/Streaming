@@ -1,0 +1,124 @@
+﻿# Copia automática de las grabaciones del ATEM a Google Drive.
+# Detecta carpetas nuevas en el SSD del ATEM, espera a que termine la grabación y las copia.
+# Mejoras sobre la versión anterior: encuentra el ATEM sola (sin abrir ATEM Setup), espera si no está
+# disponible, recuerda lo ya copiado entre reinicios, verifica la copia y deja un registro.
+# Uso:  copiar_grabaciones.ps1            (bucle, oculto)
+#       copiar_grabaciones.ps1 -Diagnostico   (prueba cómo se ve el ATEM desde este PC y sale)
+param([switch]$Diagnostico)
+$ErrorActionPreference = 'Stop'
+$aqui = Split-Path -Parent $MyInvocation.MyCommand.Path
+$logPath = Join-Path $aqui 'copiar.log'
+$estadoPath = Join-Path $aqui 'copiadas.json'
+
+function Log($t) {
+  try {
+    if ((Test-Path $logPath) -and ((Get-Item $logPath).Length -gt 300KB)) { Remove-Item $logPath -Force }
+    Add-Content -Path $logPath -Value ('{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $t) -Encoding UTF8
+  } catch {}
+  if ($Diagnostico) { Write-Host $t }
+}
+
+$cfg = Get-Content (Join-Path $aqui 'grabaciones.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$intervalo = [Math]::Max(5, [int]$cfg.intervaloSegundos)
+$estab = [Math]::Max(10, [int]$cfg.estabilidadSegundos)
+
+# ---------- Cómo llegar al ATEM ----------
+function Puerto445($h) {
+  try {
+    $c = New-Object Net.Sockets.TcpClient
+    $iar = $c.BeginConnect($h, 445, $null, $null)
+    $ok = $iar.AsyncWaitHandle.WaitOne(2500) -and $c.Connected
+    $c.Close(); return $ok
+  } catch { return $false }
+}
+function Direcciones {
+  # Nombres y direcciones a probar, por orden. Windows tarda en resolver el nombre del ATEM si nadie lo ha pedido antes.
+  $l = New-Object System.Collections.ArrayList
+  foreach ($n in @($cfg.equipo, "$($cfg.equipo).local")) {
+    try { foreach ($a in [Net.Dns]::GetHostAddresses($n)) { if ($a.AddressFamily -eq 'InterNetwork') { [void]$l.Add(@{ via = $n; host = $a.IPAddressToString }) } } } catch {}
+  }
+  if ($cfg.ip) { [void]$l.Add(@{ via = 'ip de grabaciones.json'; host = "$($cfg.ip)" }) }
+  return $l
+}
+$ultimaRuta = $null
+function Buscar-Origen {
+  # Devuelve la ruta UNC del SSD si el ATEM responde, o $null.
+  $cands = @(Direcciones)
+  foreach ($c in $cands) {
+    if (-not (Puerto445 $c.host)) { continue }
+    foreach ($h in @($cfg.equipo, $c.host)) {
+      $ruta = "\\$h\$($cfg.recurso)"
+      try { if (Test-Path -LiteralPath $ruta) { if ($script:ultimaRuta -ne $ruta) { Log "SSD del ATEM accesible en $ruta (resuelto por $($c.via))."; $script:ultimaRuta = $ruta }; return $ruta } } catch {}
+    }
+  }
+  return $null
+}
+
+if ($Diagnostico) {
+  Log '--- Diagnóstico del ATEM ---'
+  Log "Equipo: $($cfg.equipo)  Recurso: $($cfg.recurso)"
+  foreach ($n in @($cfg.equipo, "$($cfg.equipo).local")) {
+    try { $a = [Net.Dns]::GetHostAddresses($n) | ForEach-Object { $_.IPAddressToString }; Log "Resuelve $n -> $($a -join ', ')" } catch { Log "NO resuelve $n" }
+  }
+  foreach ($c in @(Direcciones)) { Log "Puerto 445 en $($c.host) ($($c.via)): $(Puerto445 $c.host)" }
+  $r = Buscar-Origen
+  if ($r) { Log "RESULTADO: el SSD es accesible en $r" } else { Log 'RESULTADO: el SSD NO es accesible desde aquí (mira las líneas de arriba).' }
+  Log "Destino existe: $(Test-Path -LiteralPath $cfg.destino)"
+  exit 0
+}
+
+# ---------- Un solo copiador a la vez ----------
+$mutex = New-Object System.Threading.Mutex($false, 'Local\GuiaBCNCopiarGrabaciones')
+if (-not $mutex.WaitOne(0)) { Log 'Ya hay otro copiador en marcha. Salgo.'; exit 0 }
+
+# ---------- Memoria de lo ya copiado ----------
+$hechas = @{}
+$primeraVez = -not (Test-Path $estadoPath)
+if (-not $primeraVez) { try { foreach ($p in (Get-Content $estadoPath -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties) { $hechas[$p.Name] = $p.Value } } catch { Log "No pude leer copiadas.json: $($_.Exception.Message)" } }
+function Guardar-Estado { try { ($hechas | ConvertTo-Json) | Set-Content -Path $estadoPath -Encoding UTF8 } catch { Log "No pude guardar copiadas.json: $($_.Exception.Message)" } }
+
+function Tamano($ruta) { (Get-ChildItem -LiteralPath $ruta -Recurse -File -ErrorAction Stop | Measure-Object -Property Length -Sum).Sum }
+
+Log 'Copiador de grabaciones en marcha.'
+$avisadoEspera = $false
+while ($true) {
+  try {
+    $origen = Buscar-Origen
+    if (-not $origen) {
+      if (-not $avisadoEspera) { Log 'El ATEM no está disponible todavía (apagado, sin red o sin compartir). Sigo esperando.'; $avisadoEspera = $true }
+      $script:ultimaRuta = $null
+      Start-Sleep -Seconds $intervalo; continue
+    }
+    $avisadoEspera = $false
+    if (-not (Test-Path -LiteralPath $cfg.destino)) {
+      Log "No encuentro el destino $($cfg.destino). ¿Está abierto Google Drive (G:)? Espero."
+      Start-Sleep -Seconds 30; continue
+    }
+    $actuales = @(Get-ChildItem -LiteralPath $origen -Directory -ErrorAction Stop | Select-Object -ExpandProperty Name)
+    if ($primeraVez) {
+      if (-not $cfg.copiarLasQueYaHabia) { foreach ($n in $actuales) { $hechas[$n] = 'ya estaba al instalar' } ; Log "Primera vez: $($actuales.Count) grabaciones antiguas se ignoran." }
+      Guardar-Estado; $primeraVez = $false
+    }
+    foreach ($nombre in ($actuales | Where-Object { -not $hechas.ContainsKey($_) })) {
+      $src = Join-Path $origen $nombre; $dst = Join-Path $cfg.destino $nombre
+      Log "Detectada nueva grabación: $nombre. Espero a que termine de escribirse."
+      $estable = 0; $antes = Tamano $src; $limite = [Math]::Ceiling($estab / 5)
+      while ($estable -lt $limite) {
+        Start-Sleep -Seconds 5
+        $ahora = Tamano $src
+        if ($ahora -eq $antes -and $ahora -gt 0) { $estable++ } else { $estable = 0 }
+        $antes = $ahora
+      }
+      Log "Tamaño estable ($([Math]::Round($antes / 1MB)) MB). Copio $nombre."
+      $null = robocopy $src $dst /E /R:3 /W:5 /NFL /NDL /NJH /NJS /NP
+      if ($LASTEXITCODE -ge 8) { throw "robocopy falló con el código $LASTEXITCODE" }
+      $tdst = Tamano $dst
+      if ($tdst -lt $antes) { throw "La copia está incompleta ($tdst de $antes bytes)" }
+      $hechas[$nombre] = (Get-Date).ToString('s'); Guardar-Estado
+      Log "Copia completada y verificada: $nombre"
+    }
+  } catch {
+    Log "Aviso: $($_.Exception.Message). Reintento en un momento."
+  }
+  Start-Sleep -Seconds $intervalo
+}

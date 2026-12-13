@@ -1,0 +1,9 @@
+﻿{
+  "equipo": "ATEM-Mini-Extreme-ISO",
+  "recurso": "SSD_TV",
+  "ip": "",
+  "destino": "G:\\Unidades compartidas\\Equipo Creativo 2026\\2026\\Hillsong En Linea\\Reuniones\\Subidos Ordenador",
+  "intervaloSegundos": 10,
+  "estabilidadSegundos": 30,
+  "copiarLasQueYaHabia": false
+}

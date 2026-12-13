@@ -15,3 +15,6 @@ Variables opcionales: `PCO_SERVICE_TYPE` (por defecto «Domingo»), `PCO_SERVICE
 
 ## Agente vMix (tools/vmix/agente.ps1)
 Programa oculto del PC de vMix. Solo lee la API de vMix y solo actúa si vMix está abierto con el proyecto de `agente.json`. Compara con `esperado.json` (lo baja del repositorio), y manda el estado cifrado (gzip + AES-CBC + HMAC, clave derivada de la clave de la guía) al canal `gbcn-…` de ntfy.sh, que la guía lee en Pendientes. `Instalar_agente.bat` guarda la clave (cifrada para el usuario de Windows) y lo deja arrancando al inicio. `Detener_agente.bat` lo quita. `Estado_agente.bat` muestra su registro.
+
+## Copiador de grabaciones del ATEM (tools/grabaciones, PC de escritorio)
+`copiar_grabaciones.ps1` vigila el SSD del ATEM (`\\ATEM-Mini-Extreme-ISO\SSD_TV`), espera a que termine cada grabación y la copia (robocopy, verificada) a «Subidos Ordenador» en Google Drive. Busca el ATEM por nombre, `.local` o IP (campo `ip` de `grabaciones.json`, opcional), recuerda lo copiado en `copiadas.json` y registra en `copiar.log`. `Instalar_copiador.bat` lo deja oculto al iniciar sesión; `Probar_conexion_ATEM.bat` diagnostica la conexión; `Detener_copiador.bat` lo quita.
