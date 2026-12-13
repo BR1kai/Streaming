@@ -53,24 +53,37 @@ function Parar-Hijo($h) {
 }
 function Todos-Activos { foreach ($h in $hijos) { if (-not ($h.proc -and -not $h.proc.HasExited)) { return $false } }; return $true }
 
-# ---------- Icono ----------
-function Hacer-Icono($color) {
+# ---------- Icono: servidor estilo Windows 95 con dos luces ----------
+# Luz izquierda: estado (verde = todo en marcha, roja = algo parado). Luz derecha: sincronización (naranja = enviando a la guía o copiando).
+$cacheIconos = @{}
+function Rect($g, $c, $x, $y, $w, $h) { $br = New-Object Drawing.SolidBrush $c; $g.FillRectangle($br, $x, $y, $w, $h); $br.Dispose() }
+function Hacer-Icono($verde, $naranja) {
+  $clave = "$verde-$naranja"
+  if ($script:cacheIconos.ContainsKey($clave)) { return $script:cacheIconos[$clave] }
   $bmp = New-Object Drawing.Bitmap 32, 32
   $g = [Drawing.Graphics]::FromImage($bmp)
-  $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAlias'
+  $g.SmoothingMode = 'None'; $g.PixelOffsetMode = 'Half'
   $g.Clear([Drawing.Color]::Transparent)
-  $g.FillEllipse((New-Object Drawing.SolidBrush $color), 1, 1, 30, 30)
-  $f = New-Object Drawing.Font('Segoe UI', 15, [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
-  $sf = New-Object Drawing.StringFormat; $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
-  $g.DrawString('G', $f, [Drawing.Brushes]::White, (New-Object Drawing.RectangleF(0, 1, 32, 32)), $sf)
+  $gris = [Drawing.Color]::FromArgb(192, 192, 192); $blanco = [Drawing.Color]::White; $osc = [Drawing.Color]::FromArgb(96, 96, 96)
+  $neg = [Drawing.Color]::FromArgb(30, 30, 30)
+  Rect $g $gris 5 0 22 32
+  Rect $g $blanco 5 0 22 1; Rect $g $blanco 5 0 1 32
+  Rect $g $osc 26 0 1 32; Rect $g $osc 5 31 22 1
+  Rect $g ([Drawing.Color]::FromArgb(40, 40, 40)) 9 3 14 5; Rect $g $osc 9 3 14 1; Rect $g $blanco 9 7 14 1; Rect $g $neg 11 5 10 1
+  Rect $g $osc 9 10 14 5; Rect $g ([Drawing.Color]::FromArgb(150, 150, 150)) 10 11 12 3; Rect $g $osc 11 12 6 1
+  Rect $g $osc 9 17 14 1; Rect $g $osc 9 19 14 1
+  $c1 = if ($verde) { [Drawing.Color]::FromArgb(40, 220, 90) } else { [Drawing.Color]::FromArgb(225, 50, 45) }
+  $c2 = if ($naranja) { [Drawing.Color]::FromArgb(255, 150, 20) } else { [Drawing.Color]::FromArgb(95, 55, 5) }
+  Rect $g $neg 9 23 6 6; Rect $g $c1 10 24 4 4
+  Rect $g $neg 17 23 6 6; Rect $g $c2 18 24 4 4
   $g.Dispose()
-  return [Drawing.Icon]::FromHandle($bmp.GetHicon())
+  $ico = [Drawing.Icon]::FromHandle($bmp.GetHicon())
+  $script:cacheIconos[$clave] = $ico
+  return $ico
 }
-$icoOk = Hacer-Icono ([Drawing.Color]::FromArgb(46, 140, 96))
-$icoMal = Hacer-Icono ([Drawing.Color]::FromArgb(200, 70, 60))
 
 $ni = New-Object Windows.Forms.NotifyIcon
-$ni.Icon = $icoMal; $ni.Text = 'Guía BCN'; $ni.Visible = $true
+$ni.Icon = (Hacer-Icono $false $false); $ni.Text = 'Guía BCN'; $ni.Visible = $true
 $menu = New-Object Windows.Forms.ContextMenuStrip
 $ni.ContextMenuStrip = $menu
 
@@ -155,18 +168,32 @@ $miCerrar.Add_Click({
 [void]$menu.Items.Add($miCerrar)
 $ni.Add_DoubleClick({ Start-Process $urlGuia })
 
-# ---------- Vigilancia: si algo se cae, se levanta ----------
+# ---------- Vigilancia: si algo se cae, se levanta; y se actualizan las luces ----------
+$ciclos = 0
+function Sincronizando {
+  # Naranja: el agente acaba de enviar algo a la guía (su registro cambió hace menos de 12 s) o el copiador está copiando una grabación.
+  try {
+    $la = $hijos[0].log; if ((Test-Path $la) -and (((Get-Date) - (Get-Item $la).LastWriteTime).TotalSeconds -lt 12)) { return $true }
+    $lc = $hijos[1].log
+    if (Test-Path $lc) { $u = (Get-Content $lc -Tail 1 -Encoding UTF8); if ($u -match 'Detectada nueva|Tamaño estable|Copio ') { return $true } }
+  } catch {}
+  return $false
+}
 function Refrescar {
   if ($script:cerrando) { return }
-  foreach ($h in $hijos) { if (-not ($h.proc -and -not $h.proc.HasExited)) { Log "$($h.nombre) estaba parado: lo levanto."; Iniciar-Hijo $h } }
+  $script:ciclos++
+  if ($script:ciclos % 4 -eq 1) {
+    foreach ($h in $hijos) { if (-not ($h.proc -and -not $h.proc.HasExited)) { Log "$($h.nombre) estaba parado: lo levanto."; Iniciar-Hijo $h } }
+  }
   $ok = Todos-Activos
   $partes = foreach ($h in $hijos) { $h.nombre + ': ' + $(if ($h.proc -and -not $h.proc.HasExited) { 'en marcha' } else { 'parado' }) }
   $miEstado.Text = ($partes -join ' · ')
-  $ni.Icon = $(if ($ok) { $icoOk } else { $icoMal })
-  $ni.Text = $(if ($ok) { 'Guía BCN: todo en marcha' } else { 'Guía BCN: algo parado' })
+  $sync = Sincronizando
+  $ni.Icon = (Hacer-Icono $ok $sync)
+  $ni.Text = $(if (-not $ok) { 'Guía BCN: algo parado' } elseif ($sync) { 'Guía BCN: sincronizando' } else { 'Guía BCN: todo en marcha' })
 }
 $timer = New-Object Windows.Forms.Timer
-$timer.Interval = 15000
+$timer.Interval = 4000
 $timer.Add_Tick({ try { Refrescar } catch { Log "Error al vigilar: $($_.Exception.Message)" } })
 
 try {
