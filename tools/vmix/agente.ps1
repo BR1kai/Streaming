@@ -96,7 +96,7 @@ function Evaluar($x, $esp) {
   foreach ($e in $v.inputs.input) {
     $capas = @(); foreach ($o in @($e.overlay)) { if ($o) { $capas += "$($o.key)" } }
     $t = $e.title; if (-not $t) { $t = $e.'#text' }
-    $ins["$($e.number)"] = @{ titulo = "$t".Trim(); tipo = "$($e.type)"; capas = $capas; clave = "$($e.key)"; mu = $e.GetAttribute('muted'); vo = $e.GetAttribute('volume'); bu = $e.GetAttribute('audiobusses'); ga = $e.GetAttribute('gainDb'); aa = $e.GetAttribute('audioAuto'); at = (@($e.Attributes | ForEach-Object { $_.Name }) -join ',') }
+    $ins["$($e.number)"] = @{ titulo = "$t".Trim(); tipo = "$($e.type)"; capas = $capas; clave = "$($e.key)"; mu = $e.GetAttribute('muted'); vo = $e.GetAttribute('volume'); bu = $e.GetAttribute('audiobusses'); ga = $e.GetAttribute('gainDb'); aa = $e.GetAttribute('audioAuto'); at = (@($e.Attributes | ForEach-Object { $_.Name }) -join ','); mt = $e.HasAttribute('meterF1') }
   }
   $porClave = @{}; foreach ($k in $ins.Keys) { $porClave[$ins[$k].clave] = $k }
   foreach ($k in @($ins.Keys)) { $ins[$k].capas = @($ins[$k].capas | ForEach-Object { if ($porClave.ContainsKey($_)) { $porClave[$_] } else { '?' } }) }
@@ -148,6 +148,8 @@ function Evaluar($x, $esp) {
   $live.nz = @{}
   foreach ($k in $ins.Keys) {
     if (@($cfg.vigilar) -contains [int]$k) { continue }
+    if (-not $ins[$k].mt) { continue }
+    if ($esp -and $esp.sin_fader -and (@($esp.sin_fader) -contains [int]$k)) { continue }
     $d = 0.0; if ([double]::TryParse("$($ins[$k].vo)", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d) -and $d -gt 0.5) { $live.nz[$k] = [math]::Round($d, 0) }
   }
   if ($m -is [Xml.XmlElement]) { $live.master = @{ mu = $m.GetAttribute('muted'); vo = $m.GetAttribute('volume') } }
