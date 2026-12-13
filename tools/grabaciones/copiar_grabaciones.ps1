@@ -70,6 +70,7 @@ if ($Diagnostico) {
   }
   foreach ($c in @(Direcciones)) { Log "Puerto 445 en $($c.host) ($($c.via)): $(Puerto445 $c.host)" }
   foreach ($c in @(Direcciones)) { if (Puerto445 $c.host) { try { $null = Get-ChildItem -LiteralPath "\\$($c.host)\$($cfg.recurso)" -ErrorAction Stop; Log "Get-ChildItem por IP $($c.host): OK" } catch { Log "Get-ChildItem por IP $($c.host): $($_.Exception.Message)" } } }
+  foreach ($c in @(Direcciones)) { if (Puerto445 $c.host) { Log "Recursos que comparte $($c.host):"; try { (& cmd.exe /c "net view \\$($c.host) 2>&1") | ForEach-Object { Log "  $_" } } catch {} } }
   Log 'Conexiones SMB actuales:'; try { (& cmd.exe /c 'net use 2>&1') | ForEach-Object { Log "  $_" } } catch {}
   $r = Buscar-Origen
   if ($r) { Log "RESULTADO: el SSD es accesible en $r" } else { Log 'RESULTADO: el SSD NO es accesible desde aquí (mira las líneas de arriba).' }
