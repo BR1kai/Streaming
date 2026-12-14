@@ -96,7 +96,7 @@ function Evaluar($x, $esp) {
   foreach ($e in $v.inputs.input) {
     $capas = @(); foreach ($o in @($e.overlay)) { if ($o) { $capas += "$($o.key)" } }
     $t = $e.title; if (-not $t) { $t = $e.'#text' }
-    $ins["$($e.number)"] = @{ titulo = "$t".Trim(); tipo = "$($e.type)"; capas = $capas; clave = "$($e.key)"; mu = $e.GetAttribute('muted'); vo = $e.GetAttribute('volume'); bu = $e.GetAttribute('audiobusses'); ga = $e.GetAttribute('gainDb'); aa = $e.GetAttribute('audioAuto'); at = (@($e.Attributes | ForEach-Object { $_.Name }) -join ','); mt = $e.HasAttribute('meterF1') }
+    $ins["$($e.number)"] = @{ titulo = "$t".Trim(); tipo = "$($e.type)"; capas = $capas; clave = "$($e.key)"; mu = $e.GetAttribute('muted'); vo = $e.GetAttribute('volume'); bu = $e.GetAttribute('audiobusses'); ga = $e.GetAttribute('gainDb'); aa = $e.GetAttribute('audioAuto'); at = (@($e.Attributes | ForEach-Object { $_.Name }) -join ','); mt = $e.HasAttribute('meterF1'); st = "$($e.state)" }
   }
   $porClave = @{}; foreach ($k in $ins.Keys) { $porClave[$ins[$k].clave] = $k }
   foreach ($k in @($ins.Keys)) { $ins[$k].capas = @($ins[$k].capas | ForEach-Object { if ($porClave.ContainsKey($_)) { $porClave[$_] } else { '?' } }) }
@@ -140,7 +140,9 @@ function Evaluar($x, $esp) {
     if ((Es-Verdadero $m.muted) -and ($str -or $rec)) { Add-Al 'audio:mute' 'fallo' 'El audio general (master) está silenciado durante la emisión.' }
     elseif ([double]$m.volume -le 0 -and ($str -or $rec)) { Add-Al 'audio:cero' 'fallo' 'El audio general (master) está al 0 %.' }
   }
-  $live = @{ p = "$($v.active)"; v = "$($v.preview)"; ins = @{} }
+  $pk = "$($v.active)"; $vk = "$($v.preview)"
+  $pn = ""; if ($ins.ContainsKey($pk)) { $pn = $ins[$pk].titulo }; $vn = ""; if ($ins.ContainsKey($vk)) { $vn = $ins[$vk].titulo }
+  $live = @{ p = $pk; v = $vk; pn = $pn; vn = $vn; ins = @{} }
   foreach ($n in @($cfg.vigilar)) {
     $kn = "$n"
     if ($ins.ContainsKey($kn)) { $live.ins[$kn] = @{ mu = $ins[$kn].mu; vo = $ins[$kn].vo; bu = $ins[$kn].bu; ga = $ins[$kn].ga; aa = $ins[$kn].aa; at = $ins[$kn].at } }
@@ -155,6 +157,7 @@ function Evaluar($x, $esp) {
       if (($epoch - [int]$g.u) -lt 900) {
         if ($str -and [int]$g.t0 -gt 0) { $script:emiT0 = [int]$g.t0; if ([int]$g.t4 -gt 0) { $script:emiT4 = [int]$g.t4 } }
         if ($rec -and [int]$g.tr -gt 0) { $script:emiTr = [int]$g.tr }
+        if ($g.chT) { if (-not $script:chT) { $script:chT = @{} }; foreach ($pp in $g.chT.PSObject.Properties) { $script:chT[$pp.Name] = [int]$pp.Value } }
         $script:emiRestaurado = $true
       }
     } catch {}
@@ -165,19 +168,34 @@ function Evaluar($x, $esp) {
   } else { $script:emiT0 = $null; $script:emiT4 = $null; $script:emiAprox = $false }
   if ($rec) { if (-not $script:emiTr) { $script:emiTr = $epoch; if (-not $script:emiVisto) { $script:emiAprox = $true } } } else { $script:emiTr = $null }
   $script:emiVisto = $true
-  try { (@{ u = $epoch; t0 = $script:emiT0; t4 = $script:emiT4; tr = $script:emiTr } | ConvertTo-Json -Compress) | Set-Content -Path $fe -Encoding UTF8 } catch {}
+  try { (@{ u = $epoch; t0 = $script:emiT0; t4 = $script:emiT4; tr = $script:emiTr; chT = $script:chT } | ConvertTo-Json -Compress) | Set-Content -Path $fe -Encoding UTF8 } catch {}
   $canales = @{}
   if ($v.streaming -is [Xml.XmlElement]) { foreach ($at in $v.streaming.Attributes) { if ($at.Name -match '^channel(\d+)$') { $canales[$Matches[1]] = [bool](Es-Verdadero $at.Value) } } }
+  if (-not $script:chT) { $script:chT = @{} }
+  foreach ($ck in @($canales.Keys)) { if ($canales[$ck]) { if (-not $script:chT.ContainsKey($ck)) { $script:chT[$ck] = $epoch } } else { [void]$script:chT.Remove($ck) } }
+  foreach ($ck in @($script:chT.Keys)) { if (-not $canales.ContainsKey($ck)) { [void]$script:chT.Remove($ck) } }
   # Grabación del ATEM: la anota el copiador de grabaciones en atem_estado.json (se ignora si está desactualizado)
-  $atem = $null
+  $atem = $null; $atx = $null
   try {
     $fa = Join-Path (Split-Path -Parent $aqui) 'grabaciones\atem_estado.json'
     if (Test-Path $fa) {
       $ja = Get-Content $fa -Raw -Encoding UTF8 | ConvertFrom-Json
+      if (($epoch - [int]$ja.u) -lt 90) { $atx = @{ e = "$($ja.est)"; l = $ja.libre; t = $ja.total; ult = $ja.ult; cp = $ja.cp; mb = $ja.mb } }
       if (($epoch - [int]$ja.u) -lt 90 -and $ja.est -notin @('ocioso', 'sin_atem')) { $atem = @{ e = "$($ja.est)"; t = [int]$ja.t; n = "$($ja.n)"; mb = [int]$ja.mb; f = [int]$ja.f } }
     }
   } catch {}
-  $live.emi = @{ s = [bool]$str; r = [bool]$rec; t0 = $script:emiT0; t4 = $script:emiT4; tr = $script:emiTr; ap = [bool]$script:emiAprox; ch = $canales; atem = $atem }
+  $live.emi = @{ s = [bool]$str; r = [bool]$rec; t0 = $script:emiT0; t4 = $script:emiT4; tr = $script:emiTr; ap = [bool]$script:emiAprox; ch = $canales; chT = $script:chT; atem = $atem }
+  $live.atx = $atx
+  # Fuentes que importan (cámaras, Mac mini…): estado de cada una según vMix
+  $fu = @(); if ($esp -and $esp.fuentes) { foreach ($fn in @($esp.fuentes)) { $fk = "$fn"; if ($ins.ContainsKey($fk)) { $fu += , @($fk, $ins[$fk].titulo, $ins[$fk].st) } else { $fu += , @($fk, '', 'falta') } } }
+  $live.fu = $fu
+  # Calidad: fotogramas, tiempo de render por fotograma y CPU del PC
+  $q = @{}
+  $nm = [Globalization.NumberStyles]::Float; $ci = [Globalization.CultureInfo]::InvariantCulture
+  $fv = 0.0; if ([double]::TryParse("$($v.fps)", $nm, $ci, [ref]$fv)) { $q.fps = $fv }
+  $rv = 0.0; if ([double]::TryParse("$($v.renderTime)", $nm, $ci, [ref]$rv)) { $q.rt = $rv }
+  try { if (-not $script:cpuC) { $script:cpuC = New-Object Diagnostics.PerformanceCounter('Processor', '% Processor Time', '_Total'); [void]$script:cpuC.NextValue() }; $q.cpu = [math]::Round($script:cpuC.NextValue(), 0) } catch {}
+  $live.q = $q
   $live.nz = @{}
   foreach ($k in $ins.Keys) {
     if (@($cfg.vigilar) -contains [int]$k) { continue }

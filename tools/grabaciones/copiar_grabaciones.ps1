@@ -93,8 +93,19 @@ $estadoAtemPath = Join-Path $aqui 'atem_estado.json'
 function Epoch($d) { [int][double]($d.ToUniversalTime() - [datetime]'1970-01-01').TotalSeconds }
 function Escribir-Atem($est, $nombre, $inicio, $tam, $fin = 0) {
   try {
-    $o = @{ u = (Epoch (Get-Date)); est = $est; n = $nombre; t = $inicio; mb = $tam; f = $fin }
+    $o = @{ u = (Epoch (Get-Date)); est = $est; n = $nombre; t = $inicio; mb = $tam; f = $fin; libre = $script:exLibre; total = $script:exTotal; ult = $script:exUlt; cp = $script:exCp }
     ($o | ConvertTo-Json -Compress) | Set-Content -Path $estadoAtemPath -Encoding UTF8
+  } catch {}
+}
+# Espacio libre del SSD del ATEM, última grabación copiada y progreso de la copia (para las tarjetas de la guía)
+$script:exLibre = $null; $script:exTotal = $null; $script:exUlt = $null; $script:exCp = $null
+$ultimaPath = Join-Path $aqui 'ultima.json'
+if (Test-Path $ultimaPath) { try { $script:exUlt = Get-Content $ultimaPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch {} }
+try { Add-Type -Namespace GuiaBCN -Name Disco -ErrorAction Stop -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool GetDiskFreeSpaceEx(string dir, out ulong libreUsuario, out ulong total, out ulong libre);' } catch {}
+function Actualizar-Disco($origen) {
+  try {
+    $a = [uint64]0; $t = [uint64]0; $f = [uint64]0
+    if ([GuiaBCN.Disco]::GetDiskFreeSpaceEx(($origen.TrimEnd('\') + '\'), [ref]$a, [ref]$t, [ref]$f)) { $script:exLibre = [Math]::Round($f / 1GB, 1); $script:exTotal = [Math]::Round($t / 1GB, 1) }
   } catch {}
 }
 function Tamano($ruta) { (Get-ChildItem -LiteralPath $ruta -Recurse -File -ErrorAction Stop | Measure-Object -Property Length -Sum).Sum }
@@ -132,7 +143,7 @@ function Monitor-Actividad($origen) {
 
 Log 'Copiador de grabaciones en marcha.'
 $copiadaHasta = [datetime]::MinValue; $ultNombre = ''; $ultIni = 0; $ultMb = 0; $ultFin = 0
-$avisadoEspera = $false
+$avisadoEspera = $false; $script:vuelta = 0
 while ($true) {
   try {
     $origen = Buscar-Origen
@@ -147,6 +158,8 @@ while ($true) {
       Log "No encuentro el destino $($cfg.destino). ¿Está abierto Google Drive (G:)? Espero."
       Start-Sleep -Seconds 30; continue
     }
+    if (($script:vuelta % 3) -eq 0) { Actualizar-Disco $origen }
+    $script:vuelta++
     $actuales = @(Get-ChildItem -LiteralPath $origen -Directory -ErrorAction Stop | Select-Object -ExpandProperty Name)
     if ($primeraVez) {
       if (-not $cfg.copiarLasQueYaHabia) { foreach ($n in $actuales) { $hechas[$n] = 'ya estaba al instalar' } ; Log "Primera vez: $($actuales.Count) grabaciones antiguas se ignoran." }
@@ -171,11 +184,22 @@ while ($true) {
       }
       Escribir-Atem 'copiando' $nombre $ini ([Math]::Round($antes / 1MB)) $tCamb
       Log "Tamaño estable ($([Math]::Round($antes / 1MB)) MB). Copio $nombre."
-      $null = robocopy $src $dst /E /R:3 /W:5 /NFL /NDL /NJH /NJS /NP
-      if ($LASTEXITCODE -ge 8) { throw "robocopy falló con el código $LASTEXITCODE" }
+      $script:exCp = 0
+      $pr = Start-Process -FilePath 'robocopy.exe' -ArgumentList @("`"$src`"", "`"$dst`"", '/E', '/R:3', '/W:5', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -PassThru -WindowStyle Hidden
+      while (-not $pr.HasExited) {
+        Start-Sleep -Seconds 3
+        try { $script:exCp = [Math]::Round((Tamano $dst) / 1MB) } catch {}
+        Escribir-Atem 'copiando' $nombre $ini ([Math]::Round($antes / 1MB)) $tCamb
+      }
+      $pr.WaitForExit(); $codigo = $pr.ExitCode
+      if ($codigo -ge 8) { throw "robocopy falló con el código $codigo" }
       $tdst = Tamano $dst
       if ($tdst -lt $antes) { throw "La copia está incompleta ($tdst de $antes bytes)" }
       $hechas[$nombre] = (Get-Date).ToString('s'); Guardar-Estado
+      $script:exCp = $null
+      $durS = $tCamb - $ini; $mbT = [Math]::Round($antes / 1MB)
+      $script:exUlt = @{ n = $nombre; f = (Epoch (Get-Date)); mb = $mbT; rate = $(if ($durS -gt 60) { [Math]::Round($mbT / ($durS / 60), 1) } else { 0 }) }
+      try { ($script:exUlt | ConvertTo-Json -Compress) | Set-Content -Path $ultimaPath -Encoding UTF8 } catch {}
       $script:copiadaHasta = (Get-Date).AddMinutes(3); $script:ultNombre = $nombre; $script:ultIni = $ini; $script:ultMb = [Math]::Round($antes / 1MB); $script:ultFin = $tCamb
       Escribir-Atem 'copiada' $nombre $ini $script:ultMb $tCamb
       Log "Copia completada y verificada: $nombre"
