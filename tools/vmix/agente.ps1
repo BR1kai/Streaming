@@ -214,7 +214,7 @@ function Evaluar($x, $esp) {
 # ---------- Envío ----------
 $k = $null
 $enviadosHoy = 0; $diaEnvio = (Get-Date).Date
-$ultimoHash = ''; $ultimoLive = ''; $ultimoE = ''; $ultimoEnvio = [datetime]::MinValue
+$noAntes = [datetime]::MinValue; $ultimoHash = ''; $ultimoLive = ''; $ultimoE = ''; $ultimoEnvio = [datetime]::MinValue
 function Enviar($payload) {
   if ((Get-Date).Date -ne $script:diaEnvio) { $script:diaEnvio = (Get-Date).Date; $script:enviadosHoy = 0 }
   if ($script:enviadosHoy -ge 200) { Log 'Tope diario de envíos alcanzado.'; return }
@@ -242,12 +242,17 @@ function Ciclo {
   }
   $hash = ($p.modo + '|' + (($p.alertas | ForEach-Object { $_.i + $_.n }) -join ',') + '|' + $p.vivo.s + $p.vivo.g + $p.vmix.proyecto)
   $hashLive = ''
-  if ($p.live) { $hashLive = ($p.live | ConvertTo-Json -Depth 6 -Compress) }
+  if ($p.live) {
+    # CPU, fotogramas y tiempo de render cambian en cada lectura: no deben provocar un envío por sí solos
+    $cl = $p.live.Clone(); $qq = $cl['q']; [void]$cl.Remove('q')
+    $qb = ''; if ($qq) { $qb = "$([bool]($qq.cpu -gt 85))$([bool]($qq.rt -gt 85))" }
+    $hashLive = ($cl | ConvertTo-Json -Depth 6 -Compress) + $qb
+  }
   $seg = ((Get-Date) - $script:ultimoEnvio).TotalSeconds
   $hashE = ''; if ($p.live -and $p.live.emi) { $hashE = ($p.live.emi | ConvertTo-Json -Depth 4 -Compress) }
   $toca = ($hash -ne $script:ultimoHash) -or ($seg -ge $latido) -or (($hashLive -ne $script:ultimoLive) -and ($seg -ge 60)) -or (($hashE -ne $script:ultimoE) -and ($seg -ge 15))
-  if ($toca -and (((Get-Date) - $script:ultimoEnvio).TotalSeconds -ge 8)) {
-    try { Enviar $p; $script:ultimoHash = $hash; $script:ultimoLive = $hashLive; $script:ultimoE = $hashE; Log ("Enviado: modo=$($p.modo) alertas=$($p.alertas.Count)") } catch { Log ('Fallo al enviar: ' + $_.Exception.Message) }
+  if ($toca -and (Get-Date) -ge $script:noAntes -and (((Get-Date) - $script:ultimoEnvio).TotalSeconds -ge 8)) {
+    try { Enviar $p; $script:ultimoHash = $hash; $script:ultimoLive = $hashLive; $script:ultimoE = $hashE; Log ("Enviado: modo=$($p.modo) alertas=$($p.alertas.Count)") } catch { $script:noAntes = (Get-Date).AddMinutes(10); Log ('Fallo al enviar (reintento en 10 min): ' + $_.Exception.Message) }
   }
 }
 
