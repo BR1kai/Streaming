@@ -252,7 +252,7 @@ function Ciclo {
   $hashE = ''; if ($p.live -and $p.live.emi) { $hashE = ($p.live.emi | ConvertTo-Json -Depth 4 -Compress) }
   $toca = ($hash -ne $script:ultimoHash) -or ($seg -ge $latido) -or (($hashLive -ne $script:ultimoLive) -and ($seg -ge 60)) -or (($hashE -ne $script:ultimoE) -and ($seg -ge 15))
   if ($toca -and (Get-Date) -ge $script:noAntes -and (((Get-Date) - $script:ultimoEnvio).TotalSeconds -ge 8)) {
-    try { Enviar $p; $script:ultimoHash = $hash; $script:ultimoLive = $hashLive; $script:ultimoE = $hashE; Log ("Enviado: modo=$($p.modo) alertas=$($p.alertas.Count)") } catch { $script:noAntes = (Get-Date).AddMinutes(10); Log ('Fallo al enviar (reintento en 10 min): ' + $_.Exception.Message) }
+    try { Enviar $p; $script:ultimoHash = $hash; $script:ultimoLive = $hashLive; $script:ultimoE = $hashE; Log ("Enviado: modo=$($p.modo) alertas=$($p.alertas.Count)") } catch { $script:noAntes = (Get-Date).AddMinutes(10); $det = ''; try { if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $det = ' | ' + $_.ErrorDetails.Message } } catch {}; Log ('Fallo al enviar (reintento en 10 min): ' + $_.Exception.Message + $det) }
   }
 }
 
